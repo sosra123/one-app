@@ -1,0 +1,9 @@
+{
+  "appId": "com.one.mapapp",
+  "appName": "One",
+  "webDir": "www",
+  "bundledWebRuntime": false,
+  "android": {
+    "backgroundColor": "#000000"
+  }
+}

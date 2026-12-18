@@ -1,0 +1,328 @@
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>One</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- D3.js & TopoJSON for clean interactive world map -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/topojson-client@3"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        * {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000000;
+            color: #ffffff;
+        }
+        /* Map Styling */
+        #map-container {
+            width: 100%;
+            height: 100%;
+            background: #000000;
+            cursor: grab;
+        }
+        #map-container:active {
+            cursor: grabbing;
+        }
+        .country {
+            fill: #1c1c1e;
+            stroke: #000000;
+            stroke-width: 0.5px;
+            transition: fill 0.18s ease, stroke 0.18s ease;
+            cursor: pointer;
+        }
+        .country:hover {
+            fill: #2c2c2e;
+        }
+        .country.selected {
+            fill: #3a3a3c;
+            stroke: #ffffff;
+            stroke-width: 1px;
+        }
+        .country.visited {
+            fill: #e5e5ea;
+            stroke: #000000;
+        }
+        .country.visited.selected {
+            fill: #ffffff;
+            stroke: #8e8e93;
+            stroke-width: 1px;
+        }
+        /* Subtle scrollbar for modals */
+        ::-webkit-scrollbar {
+            width: 4px;
+            height: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #333333;
+            border-radius: 999px;
+        }
+        /* Sheet animation */
+        .sheet-transition {
+            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="bg-black text-white relative w-full h-full overflow-hidden">
+
+    <!-- Top Floating Header -->
+    <header class="fixed top-0 left-0 right-0 z-30 px-4 pt-4 pb-2 flex items-center justify-between gap-3 pointer-events-none">
+        <!-- Brand Logo -->
+        <div class="pointer-events-auto flex items-center gap-2.5 bg-[#111111]/90 backdrop-blur-md border border-white/10 rounded-full px-4 py-2 shadow-lg">
+            <span class="text-lg font-bold tracking-tight leading-none text-white">One</span>
+        </div>
+
+        <!-- Search Bar -->
+        <div class="pointer-events-auto flex-1 max-w-sm relative">
+            <div class="flex items-center bg-[#111111]/90 backdrop-blur-md border border-white/10 rounded-full px-3.5 py-2 shadow-lg focus-within:border-white/40 transition-colors">
+                <i data-lucide="search" class="w-4 h-4 text-neutral-400 shrink-0 mr-2"></i>
+                <input
+                    id="search-input"
+                    type="text"
+                    placeholder="Поиск страны..."
+                    autocomplete="off"
+                    class="w-full bg-transparent text-sm text-white placeholder-neutral-500 focus:outline-none select-text"
+                >
+                <button id="search-clear" class="hidden text-neutral-400 hover:text-white ml-1 p-0.5">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <!-- Search Dropdown Results -->
+            <div id="search-results" class="hidden absolute top-12 left-0 right-0 bg-[#111111]/95 backdrop-blur-xl border border-white/10 rounded-2xl shadow-2xl max-h-64 overflow-y-auto divide-y divide-white/5 z-40">
+            </div>
+        </div>
+
+        <!-- Profile Button -->
+        <button id="open-profile-btn" class="pointer-events-auto flex items-center gap-2 bg-[#111111]/90 backdrop-blur-md border border-white/10 hover:border-white/30 active:scale-95 transition rounded-full p-1 pr-3 shadow-lg">
+            <div id="header-avatar" class="w-8 h-8 rounded-full bg-[#1c1c1e] flex items-center justify-center overflow-hidden text-lg border border-white/10 shrink-0">
+                🌍
+            </div>
+            <span id="header-count" class="text-xs font-semibold text-white">0</span>
+        </button>
+    </header>
+
+    <!-- Main Interactive World Map -->
+    <main id="map-container" class="w-full h-full relative">
+        <svg id="world-map" class="w-full h-full block"></svg>
+        <!-- Map Loading Indicator -->
+        <div id="map-loader" class="absolute inset-0 flex flex-col items-center justify-center bg-black z-20 transition-opacity duration-300">
+            <div class="text-4xl font-bold tracking-tight mb-4 animate-pulse">One</div>
+            <div class="text-xs text-neutral-500">Загрузка карты мира...</div>
+        </div>
+    </main>
+
+    <!-- Floating Zoom Controls (Right Side) -->
+    <div class="fixed right-4 bottom-24 z-20 flex flex-col gap-2">
+        <button id="zoom-in-btn" title="Приблизить" class="w-11 h-11 rounded-full bg-[#111111]/90 backdrop-blur-md border border-white/10 flex items-center justify-center text-white hover:bg-[#1c1c1e] active:scale-95 transition shadow-lg">
+            <i data-lucide="plus" class="w-5 h-5"></i>
+        </button>
+        <button id="zoom-out-btn" title="Отдалить" class="w-11 h-11 rounded-full bg-[#111111]/90 backdrop-blur-md border border-white/10 flex items-center justify-center text-white hover:bg-[#1c1c1e] active:scale-95 transition shadow-lg">
+            <i data-lucide="minus" class="w-5 h-5"></i>
+        </button>
+        <button id="zoom-reset-btn" title="Сбросить вид" class="w-11 h-11 rounded-full bg-[#111111]/90 backdrop-blur-md border border-white/10 flex items-center justify-center text-neutral-300 hover:text-white hover:bg-[#1c1c1e] active:scale-95 transition shadow-lg mt-1">
+            <i data-lucide="locate-fixed" class="w-4 h-4"></i>
+        </button>
+    </div>
+
+    <!-- Bottom Floating Hint Pill -->
+    <div id="bottom-hint" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-20 bg-[#111111]/90 backdrop-blur-md border border-white/10 rounded-full px-4 py-2 text-xs text-neutral-400 shadow-lg pointer-events-none whitespace-nowrap">
+        Нажмите на страну, чтобы отметить
+    </div>
+
+    <!-- Country Info Bottom Sheet -->
+    <div id="country-sheet" class="fixed inset-x-0 bottom-0 z-30 transform translate-y-full sheet-transition pointer-events-none sm:flex sm:justify-center sm:pb-6 sm:px-4">
+        <div class="pointer-events-auto w-full sm:max-w-md bg-[#111111] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl">
+            <div class="w-10 h-1 bg-white/20 rounded-full mx-auto mb-4 sm:hidden"></div>
+            <div class="flex items-start justify-between gap-4">
+                <div class="flex items-center gap-3.5 min-w-0">
+                    <div id="sheet-flag" class="w-12 h-12 rounded-2xl bg-[#1c1c1e] border border-white/10 flex items-center justify-center text-3xl shrink-0">
+                        🏳️
+                    </div>
+                    <div class="min-w-0">
+                        <h2 id="sheet-name" class="text-xl font-bold text-white truncate">Страна</h2>
+                        <p id="sheet-region" class="text-xs text-neutral-400 mt-0.5 truncate">Регион</p>
+                    </div>
+                </div>
+                <button id="close-sheet-btn" class="w-8 h-8 rounded-full bg-[#1c1c1e] flex items-center justify-center text-neutral-400 hover:text-white shrink-0">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 mt-4">
+                <div class="bg-[#1c1c1e] rounded-2xl p-3 border border-white/5">
+                    <div class="text-[11px] text-neutral-500 uppercase tracking-wider font-medium">Столица</div>
+                    <div id="sheet-capital" class="text-sm font-semibold text-white mt-1 truncate">—</div>
+                </div>
+                <div class="bg-[#1c1c1e] rounded-2xl p-3 border border-white/5">
+                    <div class="text-[11px] text-neutral-500 uppercase tracking-wider font-medium">Население</div>
+                    <div id="sheet-pop" class="text-sm font-semibold text-white mt-1 truncate">—</div>
+                </div>
+            </div>
+
+            <button id="toggle-visit-btn" class="w-full mt-4 py-3.5 px-4 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 transition active:scale-[0.98] bg-white text-black hover:bg-neutral-200">
+                <i data-lucide="check" class="w-4 h-4"></i>
+                <span id="toggle-visit-text">Отметить</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- User Profile Modal -->
+    <div id="profile-modal" class="fixed inset-0 z-50 hidden flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
+        <div class="w-full sm:max-w-md bg-[#111111] border-t sm:border border-white/15 rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <!-- Modal Header -->
+            <div class="flex items-center justify-between px-5 pt-5 pb-3 border-b border-white/10 shrink-0">
+                <h2 class="text-lg font-bold text-white">Профиль</h2>
+                <button id="close-profile-btn" class="w-8 h-8 rounded-full bg-[#1c1c1e] flex items-center justify-center text-neutral-400 hover:text-white">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Modal Content -->
+            <div class="p-5 overflow-y-auto space-y-5">
+                <!-- Avatar Section -->
+                <div class="flex flex-col items-center">
+                    <div id="profile-avatar-preview" class="w-24 h-24 rounded-full bg-[#1c1c1e] border-2 border-white/20 flex items-center justify-center overflow-hidden text-5xl shadow-lg">
+                        🌍
+                    </div>
+                    <div class="flex flex-wrap items-center justify-center gap-2 mt-4">
+                        <label class="cursor-pointer bg-white text-black text-xs font-semibold px-4 py-2.5 rounded-full hover:bg-neutral-200 active:scale-95 transition flex items-center gap-1.5">
+                            <i data-lucide="image" class="w-3.5 h-3.5"></i>
+                            Загрузить фото
+                            <input id="photo-upload-input" type="file" accept="image/*" class="hidden">
+                        </label>
+                        <button id="remove-photo-btn" class="bg-[#1c1c1e] border border-white/10 text-white text-xs font-semibold px-4 py-2.5 rounded-full hover:bg-[#2c2c2e] active:scale-95 transition">
+                            Выбрать emoji
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Emoji Picker Section -->
+                <div id="emoji-section" class="bg-[#1c1c1e] rounded-2xl p-3.5 border border-white/5 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-medium text-neutral-400">Любой emoji:</span>
+                        <div class="flex items-center gap-1.5">
+                            <input
+                                id="custom-emoji-input"
+                                type="text"
+                                maxlength="4"
+                                placeholder="😎"
+                                class="w-16 text-center bg-black border border-white/15 rounded-xl py-1.5 text-lg text-white focus:outline-none focus:border-white/50 select-text"
+                            >
+                            <button id="apply-emoji-btn" class="bg-white text-black text-xs font-semibold px-3 py-2 rounded-xl active:scale-95 transition">
+                                ОК
+                            </button>
+                        </div>
+                    </div>
+                    <div id="emoji-grid" class="grid grid-cols-7 gap-1.5 pt-1">
+                        <!-- Populated via JS -->
+                    </div>
+                </div>
+
+                <!-- Nickname Input -->
+                <div class="space-y-1.5">
+                    <label for="nickname-input" class="text-xs font-medium text-neutral-400 pl-1">Имя / Никнейм</label>
+                    <input
+                        id="nickname-input"
+                        type="text"
+                        placeholder="Путешественник"
+                        maxlength="24"
+                        class="w-full bg-[#1c1c1e] border border-white/10 rounded-2xl px-4 py-3 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-white/40 select-text"
+                    >
+                </div>
+
+                <!-- Visited Countries Counter & List -->
+                <div class="space-y-2.5 pt-1">
+                    <div class="flex items-center justify-between">
+                        <span id="profile-countries-title" class="text-sm font-semibold text-white">Мои страны: 0</span>
+                        <button id="clear-countries-btn" class="text-xs text-neutral-500 hover:text-red-400 transition hidden">Очистить всё</button>
+                    </div>
+                    <div id="visited-list" class="flex flex-wrap gap-2">
+                        <span class="text-xs text-neutral-500">Пока ни одной страны не отмечено.</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Country Metadata Dictionary (ISO numeric code -> Russian info) ---
+        const COUNTRY_META = {
+            "804": { name: "Украина", flag: "🇺🇦", capital: "Киев", pop: "41 млн", region: "Европа" },
+            "643": { name: "Россия", flag: "🇷🇺", capital: "Москва", pop: "144 млн", region: "Европа / Азия" },
+            "840": { name: "США", flag: "🇺🇸", capital: "Вашингтон", pop: "333 млн", region: "Северная Америка" },
+            "124": { name: "Канада", flag: "🇨🇦", capital: "Оттава", pop: "40 млн", region: "Северная Америка" },
+            "484": { name: "Мексика", flag: "🇲🇽", capital: "Мехико", pop: "128 млн", region: "Северная Америка" },
+            "076": { name: "Бразилия", flag: "🇧🇷", capital: "Бразилиа", pop: "216 млн", region: "Южная Америка" },
+            "032": { name: "Аргентина", flag: "🇦🇷", capital: "Буэнос-Айрес", pop: "46 млн", region: "Южная Америка" },
+            "152": { name: "Чили", flag: "🇨🇱", capital: "Сантьяго", pop: "19.6 млн", region: "Южная Америка" },
+            "170": { name: "Колумбия", flag: "🇨🇴", capital: "Богота", pop: "52 млн", region: "Южная Америка" },
+            "604": { name: "Перу", flag: "🇵🇪", capital: "Лима", pop: "34 млн", region: "Южная Америка" },
+            "826": { name: "Великобритания", flag: "🇬🇧", capital: "Лондон", pop: "67 млн", region: "Европа" },
+            "250": { name: "Франция", flag: "🇫🇷", capital: "Париж", pop: "68 млн", region: "Европа" },
+            "276": { name: "Германия", flag: "🇩🇪", capital: "Берлин", pop: "84 млн", region: "Европа" },
+            "380": { name: "Италия", flag: "🇮🇹", capital: "Рим", pop: "59 млн", region: "Европа" },
+            "724": { name: "Испания", flag: "🇪🇸", capital: "Мадрид", pop: "48 млн", region: "Европа" },
+            "620": { name: "Португалия", flag: "🇵🇹", capital: "Лиссабон", pop: "10.4 млн", region: "Европа" },
+            "616": { name: "Польша", flag: "🇵🇱", capital: "Варшава", pop: "37.7 млн", region: "Европа" },
+            "528": { name: "Нидерланды", flag: "🇳🇱", capital: "Амстердам", pop: "17.8 млн", region: "Европа" },
+            "056": { name: "Бельгия", flag: "🇧🇪", capital: "Брюссель", pop: "11.7 млн", region: "Европа" },
+            "756": { name: "Швейцария", flag: "🇨🇭", capital: "Берн", pop: "8.8 млн", region: "Европа" },
+            "040": { name: "Австрия", flag: "🇦🇹", capital: "Вена", pop: "9.1 млн", region: "Европа" },
+            "203": { name: "Чехия", flag: "🇨🇿", capital: "Прага", pop: "10.8 млн", region: "Европа" },
+            "703": { name: "Словакия", flag: "🇸🇰", capital: "Братислава", pop: "5.4 млн", region: "Европа" },
+            "348": { name: "Венгрия", flag: "🇭🇺", capital: "Будапешт", pop: "9.6 млн", region: "Европа" },
+            "642": { name: "Румыния", flag: "🇷🇴", capital: "Бухарест", pop: "19 млн", region: "Европа" },
+            "100": { name: "Болгария", flag: "🇧🇬", capital: "София", pop: "6.4 млн", region: "Европа" },
+            "300": { name: "Греция", flag: "🇬🇷", capital: "Афины", pop: "10.4 млн", region: "Европа" },
+            "752": { name: "Швеция", flag: "🇸🇪", capital: "Стокгольм", pop: "10.5 млн", region: "Европа" },
+            "578": { name: "Норвегия", flag: "🇳🇴", capital: "Осло", pop: "5.5 млн", region: "Европа" },
+            "246": { name: "Финляндия", flag: "🇫🇮", capital: "Хельсинки", pop: "5.6 млн", region: "Европа" },
+            "208": { name: "Дания", flag: "🇩🇰", capital: "Копенгаген", pop: "5.9 млн", region: "Европа" },
+            "372": { name: "Ирландия", flag: "🇮🇪", capital: "Дублин", pop: "5.2 млн", region: "Европа" },
+            "352": { name: "Исландия", flag: "🇮🇸", capital: "Рейкьявик", pop: "0.4 млн", region: "Европа" },
+            "112": { name: "Беларусь", flag: "🇧🇾", capital: "Минск", pop: "9.2 млн", region: "Европа" },
+            "498": { name: "Молдова", flag: "🇲🇩", capital: "Кишинёв", pop: "2.5 млн", region: "Европа" },
+            "440": { name: "Литва", flag: "🇱🇹", capital: "Вильнюс", pop: "2.8 млн", region: "Европа" },
+            "428": { name: "Латвия", flag: "🇱🇻", capital: "Рига", pop: "1.9 млн", region: "Европа" },
+            "233": { name: "Эстония", flag: "🇪🇪", capital: "Таллин", pop: "1.3 млн", region: "Европа" },
+            "792": { name: "Турция", flag: "🇹🇷", capital: "Анкара", pop: "85 млн", region: "Европа / Азия" },
+            "268": { name: "Грузия", flag: "🇬🇪", capital: "Тбилиси", pop: "3.7 млн", region: "Кавказ" },
+            "051": { name: "Армения", flag: "🇦🇲", capital: "Ереван", pop: "2.9 млн", region: "Кавказ" },
+            "031": { name: "Азербайджан", flag: "🇦🇿", capital: "Баку", pop: "10.1 млн", region: "Кавказ" },
+            "398": { name: "Казахстан", flag: "🇰🇿", capital: "Астана", pop: "20 млн", region: "Азия" },
+            "860": { name: "Узбекистан", flag: "🇺🇿", capital: "Ташкент", pop: "36 млн", region: "Азия" },
+            "156": { name: "Китай", flag: "🇨🇳", capital: "Пекин", pop: "1.41 млрд", region: "Азия" },
+            "392": { name: "Япония", flag: "🇯🇵", capital: "Токио", pop: "124 млн", region: "Азия" },
+            "410": { name: "Южная Корея", flag: "🇰🇷", capital: "Сеул", pop: "51.7 млн", region: "Азия" },
+            "356": { name: "Индия", flag: "🇮🇳", capital: "Нью-Дели", pop: "1.42 млрд", region: "Азия" },
+            "764": { name: "Таиланд", flag: "🇹🇭", capital: "Бангкок", pop: "71.8 млн", region: "Азия" },
+            "704": { name: "Вьетнам", flag: "🇻🇳", capital: "Ханой", pop: "99 млн", region: "Азия" },
+            "360
